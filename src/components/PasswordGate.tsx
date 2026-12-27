@@ -28,7 +28,14 @@ export function PasswordGate({ onUnlocked }: PasswordGateProps) {
         error?: string;
       };
       if (!res.ok || !data.token) {
-        setError(data.error || 'Wrong password. Please try again.');
+        if (res.status === 401 || res.status === 429) {
+          setError(data.error || 'Wrong password. Please try again.');
+        } else {
+          setError(
+            data.error ||
+              `Server error (${res.status}). The backend API is not reachable on this host.`
+          );
+        }
         return;
       }
       onUnlocked(data.token);

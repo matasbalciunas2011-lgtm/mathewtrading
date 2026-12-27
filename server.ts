@@ -47,24 +47,28 @@ app.use(express.json({ limit: '512kb' }));
 const DEFAULT_PASSCODE_SCRYPT =
   '5ea9acc8ccda7de68e5694b50ae7c9f6:789daf2904e801c0d04b639737c4db88aa12f8e1d4a8d74f4d83ee653b67a188bb5519e6a14608485d9bc05aaacb328d548bd5aa9e2cf9357d150e7a0a0b7227';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-const sessions = new Map<string, number>();
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  crypto.createHash('sha256').update(`mathew-trading:${DEFAULT_PASSCODE_SCRYPT}`).digest();
+const revokedTokens = new Set<string>();
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function verifyAccessPassword(candidate: string): boolean {
   if (!candidate || typeof candidate !== 'string' || candidate.length > 128) return false;
-  const envPass = process.env.APP_ACCESS_PASSWORD?.trim();
-  if (envPass) {
-    const a = Buffer.from(candidate);
-    const b = Buffer.from(envPass);
-    if (a.length !== b.length) return false;
-    return crypto.timingSafeEqual(a, b);
-  }
   const [salt, storedHex] = DEFAULT_PASSCODE_SCRYPT.split(':');
   if (!salt || !storedHex) return false;
   const derived = crypto.scryptSync(candidate, salt, 64);
   const expected = Buffer.from(storedHex, 'hex');
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);
+}
+
+function createSessionToken(now: number): string {
+  const payload = Buffer.from(
+    JSON.stringify({ exp: now + SESSION_TTL_MS, jti: crypto.randomBytes(8).toString('hex') })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
 }
 
 function getBearerToken(req: Request): string | null {
@@ -75,14 +79,24 @@ function getBearerToken(req: Request): string | null {
 }
 
 function isTokenValid(token: string | null): boolean {
-  if (!token) return false;
-  const exp = sessions.get(token);
-  if (!exp) return false;
-  if (exp <= Date.now()) {
-    sessions.delete(token);
+  if (!token || revokedTokens.has(token)) return false;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!payload || !sig) return false;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      exp?: number;
+    };
+    return typeof parsed.exp === 'number' && parsed.exp > Date.now();
+  } catch {
     return false;
   }
-  return true;
 }
 
 function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -114,18 +128,16 @@ app.post('/api/auth/unlock', (req: Request, res: Response) => {
     return;
   }
   loginAttempts.delete(ip);
-  // Cleanup expired sessions occasionally
-  for (const [k, exp] of sessions) {
-    if (exp <= now) sessions.delete(k);
-  }
-  const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, now + SESSION_TTL_MS);
+  const token = createSessionToken(now);
   res.json({ token, expiresInMs: SESSION_TTL_MS });
 });
 
 app.post('/api/auth/lock', (req: Request, res: Response) => {
   const token = getBearerToken(req);
-  if (token) sessions.delete(token);
+  if (token) {
+    if (revokedTokens.size > 5000) revokedTokens.clear();
+    revokedTokens.add(token);
+  }
   res.json({ ok: true });
 });
 
@@ -2370,7 +2382,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start Mathew Trading server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start Mathew Trading server:', err);
+    process.exit(1);
+  });
+}
+
+export default app;
