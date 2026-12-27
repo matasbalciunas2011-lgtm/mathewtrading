@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Market Pulse",
+  "description": "Live multi-signal stock and fund intelligence terminal combining real-time quotes, trader and political catalysts, corporate spending analysis, short-horizon crash/rally probabilities, and a grounded analyst chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
