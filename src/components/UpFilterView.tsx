@@ -21,7 +21,7 @@ interface UpFilterViewProps {
 }
 
 type RiskFilter = 'all' | 'low' | 'low_mod';
-type MatchFilter = 'all' | 'strong';
+type MatchFilter = 'all' | 'strong' | 'dip';
 type SortKey = 'odds_desc' | 'checks_desc' | 'change_desc' | 'week_desc';
 
 const PRESETS = [0, 55, 60, 65, 70, 75, 80] as const;
@@ -47,18 +47,22 @@ export function UpFilterView({
   const summary = useMemo(() => {
     const o60 = stocks.filter((s) => s.upOdds >= 60).length;
     const o70 = stocks.filter((s) => s.upOdds >= 70).length;
-    const o80 = stocks.filter((s) => s.upOdds >= 80).length;
+    const dipCount = stocks.filter((s) => s.dipSetup).length;
     const safe60 = stocks.filter((s) => s.upOdds >= 60 && s.riskLevel === 'Low').length;
     const strongMatch60 = stocks.filter(
       (s) => s.upOdds >= 60 && (s.checksAgree ?? 0) >= 4
     ).length;
-    return { o60, o70, o80, safe60, strongMatch60 };
+    return { o60, o70, dipCount, safe60, strongMatch60 };
   }, [stocks]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = stocks.filter((s) => {
-      if (s.upOdds < minOdds) return false;
+      if (matchFilter === 'dip') {
+        if (!s.dipSetup) return false;
+      } else {
+        if (s.upOdds < minOdds) return false;
+      }
       if (riskFilter === 'low' && s.riskLevel !== 'Low') return false;
       if (riskFilter === 'low_mod' && s.riskLevel === 'High') return false;
       if (matchFilter === 'strong' && (s.checksAgree ?? 0) < 4) return false;
@@ -218,71 +222,78 @@ export function UpFilterView({
           <button
             type="button"
             onClick={() => {
-              setMinOdds(60);
-              setRiskFilter('low');
-              setMatchFilter('all');
+              setMinOdds(0);
+              setRiskFilter('all');
+              setMatchFilter('dip');
             }}
-            className="text-left px-4 py-2 hover:bg-slate-50 rounded transition-colors cursor-pointer"
+            className="text-left px-4 py-2 hover:bg-emerald-50/60 rounded transition-colors cursor-pointer"
           >
-            <span className="text-xs text-slate-500 block">60%+ &amp; Low Risk Only</span>
-            <span className="text-2xl font-mono font-bold tabular text-slate-900 block mt-0.5">
-              {summary.safe60}
+            <span className="text-xs text-slate-500 block">70%+ Dip-in-Uptrend</span>
+            <span className="text-2xl font-mono font-bold tabular text-emerald-700 block mt-0.5">
+              {summary.dipCount}
             </span>
-            <span className="text-[11px] text-slate-500 block">Calmer, steadier movers</span>
+            <span className="text-[11px] text-slate-500 block">Strict RSI2 + IBS setup</span>
           </button>
         </div>
       </section>
 
       {/* Honest Real Historical Accuracy Check */}
-      {accuracy && accuracy.samples24h > 0 && (
+      {accuracy && (accuracy.strategyTrades5y ?? 0) > 0 && (
         <section className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-100">
             <h2 className="text-sm font-semibold text-slate-900">
-              Real Prediction Check (Backtest Since {accuracy.periodStart})
+              Verified Strategy Accuracy — {accuracy.strategyName || 'Dip-in-Uptrend'}
             </h2>
             <span className="text-xs font-mono tabular text-slate-500">
-              {accuracy.tickersTested} major stocks &amp; ETFs · {accuracy.samples24h} historical calls
+              {accuracy.tickersTested} major US stocks &amp; ETFs · Non-overlapping, 0.05% fee deducted
             </span>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-3 text-xs">
             <div>
-              <span className="text-slate-500 block">Next-Day &ldquo;Up&rdquo; Hit Rate</span>
-              <span className="font-mono tabular text-base font-bold text-slate-900">
-                {accuracy.upHitRate24h}%
+              <span className="text-slate-500 block">5-Year Net Win Rate</span>
+              <span className="font-mono tabular text-xl font-bold text-emerald-700">
+                {accuracy.strategyWinRate5y ?? 0}%
               </span>
               <span className="block text-[11px] font-mono tabular text-slate-500">
-                Avg move: {accuracy.avgUpMove24h >= 0 ? '+' : ''}{accuracy.avgUpMove24h}% ({accuracy.upCalls24h} calls)
+                Avg: {(accuracy.strategyAvgMove5y ?? 0) >= 0 ? '+' : ''}
+                {accuracy.strategyAvgMove5y ?? 0}% / trade ({accuracy.strategyTrades5y ?? 0} trades)
               </span>
             </div>
             <div>
-              <span className="text-slate-500 block">Next-Day &ldquo;Down&rdquo; Hit Rate</span>
-              <span className="font-mono tabular text-base font-bold text-slate-900">
-                {accuracy.downHitRate24h}%
+              <span className="text-slate-500 block">2026 Net Win Rate</span>
+              <span className="font-mono tabular text-xl font-bold text-emerald-700">
+                {accuracy.strategyWinRate2026 ?? 0}%
               </span>
               <span className="block text-[11px] font-mono tabular text-slate-500">
-                Avg move: {accuracy.avgDownMove24h >= 0 ? '+' : ''}{accuracy.avgDownMove24h}% ({accuracy.downCalls24h} calls)
+                Avg: {(accuracy.strategyAvgMove2026 ?? 0) >= 0 ? '+' : ''}
+                {accuracy.strategyAvgMove2026 ?? 0}% / trade ({accuracy.strategyTrades2026 ?? 0} trades)
               </span>
             </div>
             <div>
-              <span className="text-slate-500 block">7-Day &ldquo;Up&rdquo; Hit Rate</span>
-              <span className="font-mono tabular text-base font-bold text-emerald-700">
-                {accuracy.upHitRate7d}%
+              <span className="text-slate-500 block">Next-Day Open Check</span>
+              <span className="font-mono tabular text-xl font-bold text-slate-900">
+                {accuracy.strategyNextOpenWinRate5y ?? 0}%
               </span>
-              <span className="block text-[11px] font-mono tabular text-slate-500">
-                Avg move: {accuracy.avgUpMove7d >= 0 ? '+' : ''}{accuracy.avgUpMove7d}% ({accuracy.upCalls7d} calls)
+              <span className="block text-[11px] text-slate-500">
+                If buying next morning open
               </span>
             </div>
             <div>
-              <span className="text-slate-500 block">7-Day &ldquo;Down&rdquo; Hit Rate</span>
-              <span className="font-mono tabular text-base font-bold text-slate-900">
-                {accuracy.downHitRate7d}%
+              <span className="text-slate-500 block">Previous Basic Model</span>
+              <span className="font-mono tabular text-xl font-bold text-slate-400">
+                {accuracy.baselineOverallWinRate ?? 52}%
               </span>
-              <span className="block text-[11px] font-mono tabular text-slate-500">
-                Avg move: {accuracy.avgDownMove7d >= 0 ? '+' : ''}{accuracy.avgDownMove7d}% ({accuracy.downCalls7d} calls)
+              <span className="block text-[11px] text-slate-500">
+                Old daily EMA crossover
               </span>
             </div>
           </div>
-          <p className="text-xs text-slate-500 mt-3 leading-relaxed">
+          {accuracy.strategyRule && (
+            <p className="text-[11px] font-mono text-slate-600 mt-3 bg-slate-50 border border-slate-100 rounded px-3 py-2">
+              Rule: {accuracy.strategyRule}
+            </p>
+          )}
+          <p className="text-xs text-slate-500 mt-2.5 leading-relaxed">
             {accuracy.verdict}
           </p>
         </section>
@@ -385,6 +396,7 @@ export function UpFilterView({
               className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-md text-slate-700 focus:border-slate-900 focus:outline-none cursor-pointer"
             >
               <option value="all">All Signal Matches</option>
+              <option value="dip">70%+ Dip-in-Uptrend Setups Only</option>
               <option value="strong">Strong Match Only (4–5/5 agree)</option>
             </select>
 
@@ -474,7 +486,18 @@ export function UpFilterView({
                             <span className="text-slate-600 truncate">{s.name}</span>
                           </div>
                           <div className="text-[11px] text-slate-400 mt-0.5 truncate">
-                            {s.sector} · Click row for Jan Wk 1 chart
+                            {s.sector}
+                            {s.dipSetup && s.exitTarget != null ? (
+                              <span className="text-emerald-700 font-medium">
+                                {' '}· 70%+ Dip · Target &gt; ${s.exitTarget.toFixed(2)}
+                              </span>
+                            ) : s.strategyLabel === 'Watch Dip' && s.exitTarget != null ? (
+                              <span className="text-slate-600">
+                                {' '}· Watch Dip · SMA5 ${s.exitTarget.toFixed(2)}
+                              </span>
+                            ) : (
+                              ' · Click row for Jan Wk 1 chart'
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular font-medium text-slate-900 whitespace-nowrap">

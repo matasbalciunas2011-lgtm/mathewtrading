@@ -39,9 +39,10 @@ import { ShareSearchBar } from './components/ShareSearchBar';
 import { Stocks500View } from './components/Stocks500View';
 import { LeadersView } from './components/LeadersView';
 import { UpFilterView } from './components/UpFilterView';
+import { GuideView } from './components/GuideView';
 import { PasswordGate } from './components/PasswordGate';
 
-type Tab = 'overview' | 'upfilter' | 'top500' | 'funds' | 'leaders' | 'signals' | 'chat';
+type Tab = 'overview' | 'upfilter' | 'top500' | 'funds' | 'leaders' | 'signals' | 'guide' | 'chat';
 
 const CORE_SYMBOLS = [
   'SPY',
@@ -532,6 +533,7 @@ export default function App() {
     { id: 'funds', label: 'Funds' },
     { id: 'leaders', label: 'Leaders' },
     { id: 'signals', label: 'News' },
+    { id: 'guide', label: 'Guide' },
     { id: 'chat', label: 'Coach' },
   ];
 
@@ -1259,6 +1261,21 @@ export default function App() {
             onSelectSymbol={handleSelectSymbol}
             onRescan={handleFullRefresh}
             authToken={authToken}
+          />
+        )}
+
+        {activeTab === 'guide' && (
+          <GuideView
+            horizon={horizon}
+            vixQuote={vixQuote}
+            scanReport={scanReport}
+            stocks500={stocks500}
+            leaders={leaders}
+            accuracy={accuracy}
+            onNavigate={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         )}
 

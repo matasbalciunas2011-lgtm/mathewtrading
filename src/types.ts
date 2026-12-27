@@ -167,6 +167,14 @@ export interface Stock500Item {
   upOdds: number; // 12 to 88
   newsShift: number;
   relVolume?: number | null;
+  rsi2?: number | null;
+  ibs?: number | null;
+  sma5?: number | null;
+  sma50?: number | null;
+  sma200?: number | null;
+  dipSetup?: boolean;
+  exitTarget?: number | null;
+  strategyLabel?: '70%+ Dip Setup' | 'Watch Dip' | 'Extended' | 'Neutral';
   checksAgree?: number;
   checksTotal?: number;
   agreementLabel?: 'Strong Match' | 'Most Agree' | 'Mixed';
@@ -180,6 +188,8 @@ export interface Stocks500Response {
   upCount: number;
   mixedCount: number;
   downCount: number;
+  dipSetupCount?: number;
+  spyAboveSma200?: boolean;
   marketNewsShift: number;
   newsCountUsed: number;
   sectors: string[];
@@ -264,6 +274,16 @@ export interface AccuracyReport {
   downCalls7d: number;
   downHitRate7d: number;
   avgDownMove7d: number;
+  strategyName?: string;
+  strategyRule?: string;
+  strategyWinRate5y?: number;
+  strategyTrades5y?: number;
+  strategyAvgMove5y?: number;
+  strategyWinRate2026?: number;
+  strategyTrades2026?: number;
+  strategyAvgMove2026?: number;
+  strategyNextOpenWinRate5y?: number;
+  baselineOverallWinRate?: number;
   verdict: string;
   updatedAt: string;
 }
