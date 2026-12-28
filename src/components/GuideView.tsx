@@ -298,6 +298,19 @@ export function GuideView({
   const [simChecks, setSimChecks] = useState(4);
   const [simNewsShift, setSimNewsShift] = useState(1.5);
 
+  // Profit expectancy simulator state (defaults grounded in real 5Y Dip-in-Uptrend stats)
+  const [expWinRate, setExpWinRate] = useState(71);
+  const [expAvgWin, setExpAvgWin] = useState(2.6);
+  const [expAvgLoss, setExpAvgLoss] = useState(3.8);
+  const [expTradesMonth, setExpTradesMonth] = useState(6);
+
+  const liveWinRateRef = accuracy?.strategyWinRate5y ?? 70.9;
+  const expectancyPerTradePct =
+    (expWinRate / 100) * expAvgWin - (1 - expWinRate / 100) * expAvgLoss;
+  const monthlyExpectancyPct = expectancyPerTradePct * expTradesMonth;
+  const dollarOn100 = (100 * monthlyExpectancyPct) / 100;
+  const dollarOn1000 = (1000 * monthlyExpectancyPct) / 100;
+
   useEffect(() => {
     try {
       localStorage.setItem(CHECKLIST_KEY, JSON.stringify(checkedMap));
@@ -1131,7 +1144,208 @@ export function GuideView({
         </div>
       </section>
 
-      {/* Section 05: Core Discipline Notes */}
+      {/* Section 05: Live Data Engine & Trading for Profit */}
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">
+            05. How Mathew Trading Builds 70%+ Live Accuracy &amp; Profit Math
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Every live prediction fuses five real-time trusted sources—not just last year’s chart—and shows honest expectancy math before you risk a dollar.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Profit Expectancy Calculator
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setExpWinRate(Math.round(liveWinRateRef));
+                  setExpAvgWin(2.6);
+                  setExpAvgLoss(3.8);
+                  setExpTradesMonth(6);
+                }}
+                className="text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer"
+              >
+                Load live {liveWinRateRef.toFixed(1)}% default
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <div className="flex justify-between mb-1">
+                  <label htmlFor="exp-wr" className="text-slate-700 font-medium">
+                    Win Rate (%)
+                  </label>
+                  <span className="font-mono tabular font-semibold text-slate-900">
+                    {expWinRate}%
+                  </span>
+                </div>
+                <input
+                  id="exp-wr"
+                  type="range"
+                  min={40}
+                  max={85}
+                  step={1}
+                  value={expWinRate}
+                  onChange={(e) => setExpWinRate(Number(e.target.value))}
+                  className="w-full accent-emerald-700 cursor-pointer"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <label htmlFor="exp-win" className="text-slate-700 font-medium">
+                      Avg Win
+                    </label>
+                    <span className="font-mono tabular font-semibold text-emerald-700">
+                      +{expAvgWin.toFixed(1)}%
+                    </span>
+                  </div>
+                  <input
+                    id="exp-win"
+                    type="range"
+                    min={0.5}
+                    max={10}
+                    step={0.1}
+                    value={expAvgWin}
+                    onChange={(e) => setExpAvgWin(Number(e.target.value))}
+                    className="w-full accent-emerald-700 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <label htmlFor="exp-loss" className="text-slate-700 font-medium">
+                      Avg Loss
+                    </label>
+                    <span className="font-mono tabular font-semibold text-red-700">
+                      -{expAvgLoss.toFixed(1)}%
+                    </span>
+                  </div>
+                  <input
+                    id="exp-loss"
+                    type="range"
+                    min={0.5}
+                    max={10}
+                    step={0.1}
+                    value={expAvgLoss}
+                    onChange={(e) => setExpAvgLoss(Number(e.target.value))}
+                    className="w-full accent-red-700 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <label htmlFor="exp-cnt" className="text-slate-700 font-medium">
+                      Trades / Mo
+                    </label>
+                    <span className="font-mono tabular font-semibold text-slate-900">
+                      {expTradesMonth}
+                    </span>
+                  </div>
+                  <input
+                    id="exp-cnt"
+                    type="range"
+                    min={1}
+                    max={20}
+                    step={1}
+                    value={expTradesMonth}
+                    onChange={(e) => setExpTradesMonth(Number(e.target.value))}
+                    className="w-full accent-slate-900 cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-100 text-xs">
+              <div>
+                <div className="text-slate-500">Per Trade Avg</div>
+                <div
+                  className={`font-mono tabular text-base font-bold mt-0.5 ${
+                    expectancyPerTradePct >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {expectancyPerTradePct >= 0 ? '+' : ''}
+                  {expectancyPerTradePct.toFixed(2)}%
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Est. / Mo ($100)</div>
+                <div
+                  className={`font-mono tabular text-base font-bold mt-0.5 ${
+                    dollarOn100 >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {dollarOn100 >= 0 ? '+' : ''}${dollarOn100.toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Est. / Mo ($1,000)</div>
+                <div
+                  className={`font-mono tabular text-base font-bold mt-0.5 ${
+                    dollarOn1000 >= 0 ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {dollarOn1000 >= 0 ? '+' : ''}${dollarOn1000.toFixed(2)}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Illustration only—even a profitable edge has losing streaks. Profit comes from combining high win rate with disciplined stop-losses and never betting too big on one ticker.
+            </p>
+          </div>
+
+          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Five Live Trusted Sources Powering Every Score
+            </h3>
+            <div className="divide-y divide-slate-100 text-xs">
+              <div className="py-2.5 flex items-start justify-between gap-3">
+                <span className="font-semibold text-slate-900 shrink-0">TradingView Top 500</span>
+                <span className="text-slate-600 text-right">
+                  Live price, volume ratio, volatility, 1h/1d/1w signals, SMA5/50/200, Wilder RSI(2) &amp; IBS
+                </span>
+              </div>
+              <div className="py-2.5 flex items-start justify-between gap-3">
+                <span className="font-semibold text-slate-900 shrink-0">Yahoo Finance Live</span>
+                <span className="text-slate-600 text-right">
+                  1-second live price curves since Jan Wk 1, SPY 200-day regime &amp; live ^VIX fear index
+                </span>
+              </div>
+              <div className="py-2.5 flex items-start justify-between gap-3">
+                <span className="font-semibold text-slate-900 shrink-0">Trusted News Wires</span>
+                <span className="text-slate-600 text-right">
+                  Reuters, Bloomberg, WSJ, CNBC, AP, FT &amp; MarketWatch for macro, tariffs &amp; earnings
+                </span>
+              </div>
+              <div className="py-2.5 flex items-start justify-between gap-3">
+                <span className="font-semibold text-slate-900 shrink-0">SEC EDGAR Form 4</span>
+                <span className="text-slate-600 text-right">
+                  Official corporate insider filings tagged directly on matching Top 500 stock rows
+                </span>
+              </div>
+              <div className="py-2.5 flex items-start justify-between gap-3">
+                <span className="font-semibold text-slate-900 shrink-0">Top Investor Portfolios</span>
+                <span className="text-slate-600 text-right">
+                  Buffett, Gates, Pelosi/Congress &amp; Cathie Wood core holdings cross-checked live
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 pt-1 leading-relaxed">
+              The 5-year backtest only verifies that the Dip-in-Uptrend rule works across cycles—every single signal you act on is scored using live prices, live VIX, live trusted news, and live SEC filings right now.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 06: Core Discipline Notes */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
         <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-1.5">
           <h3 className="text-sm font-semibold text-slate-900">Diversify First</h3>

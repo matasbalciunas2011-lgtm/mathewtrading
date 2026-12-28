@@ -21,7 +21,7 @@ interface UpFilterViewProps {
 }
 
 type RiskFilter = 'all' | 'low' | 'low_mod';
-type MatchFilter = 'all' | 'strong' | 'dip';
+type MatchFilter = 'all' | 'strong' | 'dip' | 'watch';
 type SortKey = 'odds_desc' | 'checks_desc' | 'change_desc' | 'week_desc';
 
 const PRESETS = [0, 55, 60, 65, 70, 75, 80] as const;
@@ -48,11 +48,12 @@ export function UpFilterView({
     const o60 = stocks.filter((s) => s.upOdds >= 60).length;
     const o70 = stocks.filter((s) => s.upOdds >= 70).length;
     const dipCount = stocks.filter((s) => s.dipSetup).length;
+    const watchCount = stocks.filter((s) => s.strategyLabel === 'Watch Dip').length;
     const safe60 = stocks.filter((s) => s.upOdds >= 60 && s.riskLevel === 'Low').length;
     const strongMatch60 = stocks.filter(
       (s) => s.upOdds >= 60 && (s.checksAgree ?? 0) >= 4
     ).length;
-    return { o60, o70, dipCount, safe60, strongMatch60 };
+    return { o60, o70, dipCount, watchCount, safe60, strongMatch60 };
   }, [stocks]);
 
   const filtered = useMemo(() => {
@@ -60,6 +61,8 @@ export function UpFilterView({
     const list = stocks.filter((s) => {
       if (matchFilter === 'dip') {
         if (!s.dipSetup) return false;
+      } else if (matchFilter === 'watch') {
+        if (!s.dipSetup && s.strategyLabel !== 'Watch Dip') return false;
       } else {
         if (s.upOdds < minOdds) return false;
       }
@@ -117,28 +120,48 @@ export function UpFilterView({
               Up % Finder
             </div>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Pick Your Exact Minimum &ldquo;Chance to Go Up %&rdquo;
+              Filter Top 500 by Up %
             </h1>
-            <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              This page ranks the top 500 US stocks using 5 live checks: multi-timeframe signals (1h, daily, weekly), price vs 20-day &amp; 50-day trend, volume confirmation &amp; overbought protection, volatility control, and live news / politics / master trader headlines. Every percentage shifts live as data updates.
-            </p>
-            {newsCountUsed > 0 && (
-              <p className="text-xs font-mono tabular text-slate-600 mt-2">
-                Live news mood adjustment:{' '}
-                <span
-                  className={`font-semibold ${
+            <div className="text-[11px] font-mono tabular text-slate-600 mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                Live news shift:{' '}
+                <strong
+                  className={
                     marketShift > 0
                       ? 'text-emerald-700'
                       : marketShift < 0
                       ? 'text-red-700'
                       : 'text-slate-700'
-                  }`}
+                  }
                 >
                   {marketShift > 0 ? `+${marketShift}%` : `${marketShift}%`}
-                </span>{' '}
-                from {newsCountUsed} fresh headlines
-              </p>
-            )}
+                </strong>{' '}
+                ({newsCountUsed} wires)
+              </span>
+              {data?.liveVix != null && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    VIX{' '}
+                    <strong className={data.liveVix >= 26 ? 'text-red-700' : 'text-slate-900'}>
+                      {data.liveVix.toFixed(2)}
+                    </strong>
+                  </span>
+                </>
+              )}
+              {(data?.secFilingsUsed ?? 0) > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{data?.secFilingsUsed} SEC Form 4</span>
+                </>
+              )}
+              {(data?.masterHoldingsMatched ?? 0) > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{data?.masterHoldingsMatched} top-trader held</span>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -232,7 +255,9 @@ export function UpFilterView({
             <span className="text-2xl font-mono font-bold tabular text-emerald-700 block mt-0.5">
               {summary.dipCount}
             </span>
-            <span className="text-[11px] text-slate-500 block">Strict RSI2 + IBS setup</span>
+            <span className="text-[11px] text-slate-500 block">
+              {summary.watchCount} near trigger (Watch)
+            </span>
           </button>
         </div>
       </section>
@@ -289,13 +314,10 @@ export function UpFilterView({
             </div>
           </div>
           {accuracy.strategyRule && (
-            <p className="text-[11px] font-mono text-slate-600 mt-3 bg-slate-50 border border-slate-100 rounded px-3 py-2">
-              Rule: {accuracy.strategyRule}
+            <p className="text-[11px] font-mono text-slate-600 mt-3 bg-slate-50 border border-slate-100 rounded px-3 py-1.5">
+              {accuracy.strategyRule}
             </p>
           )}
-          <p className="text-xs text-slate-500 mt-2.5 leading-relaxed">
-            {accuracy.verdict}
-          </p>
         </section>
       )}
 
@@ -397,6 +419,7 @@ export function UpFilterView({
             >
               <option value="all">All Signal Matches</option>
               <option value="dip">70%+ Dip-in-Uptrend Setups Only</option>
+              <option value="watch">Dip + Watch Dip (Near Trigger)</option>
               <option value="strong">Strong Match Only (4–5/5 agree)</option>
             </select>
 
@@ -496,8 +519,17 @@ export function UpFilterView({
                                 {' '}· Watch Dip · SMA5 ${s.exitTarget.toFixed(2)}
                               </span>
                             ) : (
-                              ' · Click row for Jan Wk 1 chart'
+                              ''
                             )}
+                            {s.insiderTag ? (
+                              <span className="text-slate-700 font-medium"> · {s.insiderTag}</span>
+                            ) : null}
+                            {s.masterOwned ? (
+                              <span className="text-slate-600"> · Top Trader Held</span>
+                            ) : null}
+                            {!s.dipSetup && s.strategyLabel !== 'Watch Dip' && !s.insiderTag && !s.masterOwned
+                              ? ' · Click row for Jan Wk 1 chart'
+                              : ''}
                           </div>
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular font-medium text-slate-900 whitespace-nowrap">

@@ -16,6 +16,9 @@ export interface PricePoint {
   time: string;
   timestamp: number;
   price: number;
+  open?: number;
+  high?: number;
+  low?: number;
   volume: number;
 }
 
@@ -175,6 +178,12 @@ export interface Stock500Item {
   dipSetup?: boolean;
   exitTarget?: number | null;
   strategyLabel?: '70%+ Dip Setup' | 'Watch Dip' | 'Extended' | 'Neutral';
+  insiderTag?: string | null;
+  masterOwned?: boolean;
+  tvRec60?: number | null;
+  tvRec1d?: number | null;
+  tvRec1w?: number | null;
+  tvLabel?: 'Strong Buy' | 'Buy' | 'Neutral' | 'Sell' | 'Strong Sell';
   checksAgree?: number;
   checksTotal?: number;
   agreementLabel?: 'Strong Match' | 'Most Agree' | 'Mixed';
@@ -189,7 +198,11 @@ export interface Stocks500Response {
   mixedCount: number;
   downCount: number;
   dipSetupCount?: number;
+  watchDipCount?: number;
   spyAboveSma200?: boolean;
+  liveVix?: number | null;
+  secFilingsUsed?: number;
+  masterHoldingsMatched?: number;
   marketNewsShift: number;
   newsCountUsed: number;
   sectors: string[];

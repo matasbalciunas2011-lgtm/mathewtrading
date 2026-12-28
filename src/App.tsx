@@ -358,6 +358,11 @@ export default function App() {
   }, [quotes]);
 
   const focusQuote = focusSymbol ? quoteBySymbol.get(focusSymbol.toUpperCase()) || null : null;
+  const focusStockInfo = useMemo(() => {
+    if (!focusSymbol || !stocks500?.stocks) return null;
+    const upper = focusSymbol.toUpperCase();
+    return stocks500.stocks.find((s) => s.symbol.toUpperCase() === upper) || null;
+  }, [focusSymbol, stocks500]);
   const spyQuote = quoteBySymbol.get('SPY') || null;
   const qqqQuote = quoteBySymbol.get('QQQ') || null;
   const vixQuote = quoteBySymbol.get('^VIX') || null;
@@ -751,16 +756,12 @@ export default function App() {
                         </h1>
                       </div>
 
-                      <p className="text-sm font-medium text-slate-900 mt-3 leading-relaxed">
-                        Simple take: <span className="font-normal text-slate-700">{verdict.plainAction}</span>
-                      </p>
-
-                      <p className="text-xs text-slate-600 leading-relaxed mt-2">
-                        {verdict.summary}
+                      <p className="text-sm text-slate-700 mt-2.5 leading-snug">
+                        {verdict.plainAction}
                       </p>
 
                       {/* Visual Probability Bar */}
-                      <div className="mt-5">
+                      <div className="mt-4">
                         <div className="flex items-center justify-between text-xs font-mono tabular mb-2">
                           <span className="text-emerald-700 font-semibold">
                             Up {verdict.upProbability}%
@@ -788,21 +789,16 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Safety Check */}
-                      <div className="mt-4 pt-4 border-t border-slate-100 space-y-1.5 text-xs">
-                        <div className="flex items-start gap-2 text-slate-700">
-                          <ShieldCheck
-                            className="w-4 h-4 text-slate-500 shrink-0 mt-0.5"
-                            aria-hidden="true"
-                          />
-                          <div>
-                            <span className="font-semibold text-slate-900">What could flip this: </span>
-                            <span>{verdict.invalidationTrigger}</span>
-                          </div>
-                        </div>
-                        <p className="text-slate-500 pl-6 leading-relaxed">
-                          {verdict.protectiveGuidance}
-                        </p>
+                      {/* Risk Trigger */}
+                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-start gap-2 text-xs text-slate-700">
+                        <ShieldCheck
+                          className="w-4 h-4 text-slate-500 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          <span className="font-semibold text-slate-900">Flip risk: </span>
+                          {verdict.invalidationTrigger}
+                        </span>
                       </div>
                     </>
                   ) : (
@@ -859,6 +855,7 @@ export default function App() {
                 {focusSymbol ? (
                   <PriceChart
                     quote={focusQuote}
+                    stockInfo={focusStockInfo}
                     range={chartRange}
                     onRangeChange={setChartRange}
                     loading={marketLoading}

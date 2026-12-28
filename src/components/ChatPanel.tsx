@@ -97,10 +97,7 @@ export function ChatPanel({
         {messages.length === 0 ? (
           <div className="h-full flex flex-col justify-center">
             <p className="text-sm font-medium text-slate-900">
-              Ask about any stock, trader filing, political event, or fund.
-            </p>
-            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed max-w-md">
-              Answers pull live web sources alongside current prices, volatility, and technical trend levels to flag both upside and downside risk triggers.
+              Ask about any stock, fund, or strategy.
             </p>
             <div className="mt-5 space-y-2">
               {starters.map((prompt) => (

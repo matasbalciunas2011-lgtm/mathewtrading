@@ -509,6 +509,7 @@ async function fetchYahooQuote(
           timestamp?: number[];
           indicators?: {
             quote?: Array<{
+              open?: Array<number | null>;
               close?: Array<number | null>;
               high?: Array<number | null>;
               low?: Array<number | null>;
@@ -525,6 +526,7 @@ async function fetchYahooQuote(
 
     const timestamps = result.timestamp ?? [];
     const quoteArr = result.indicators?.quote?.[0];
+    const opensRaw = quoteArr?.open ?? [];
     const closesRaw = quoteArr?.close ?? [];
     const volumesRaw = quoteArr?.volume ?? [];
     const highsRaw = quoteArr?.high ?? [];
@@ -538,31 +540,98 @@ async function fetchYahooQuote(
     for (let i = 0; i < timestamps.length; i++) {
       const c = closesRaw[i];
       if (typeof c === 'number' && Number.isFinite(c)) {
+        const dec = c < 5 ? 3 : 2;
         const v = typeof volumesRaw[i] === 'number' && Number.isFinite(volumesRaw[i]!)
           ? Number(volumesRaw[i])
           : 0;
-        const h = typeof highsRaw[i] === 'number' ? Number(highsRaw[i]) : c;
-        const l = typeof lowsRaw[i] === 'number' ? Number(lowsRaw[i]) : c;
+        const o = typeof opensRaw[i] === 'number' && Number.isFinite(opensRaw[i]!)
+          ? Number(opensRaw[i])
+          : c;
+        const hRaw = typeof highsRaw[i] === 'number' && Number.isFinite(highsRaw[i]!)
+          ? Number(highsRaw[i])
+          : Math.max(o, c);
+        const lRaw = typeof lowsRaw[i] === 'number' && Number.isFinite(lowsRaw[i]!)
+          ? Number(lowsRaw[i])
+          : Math.min(o, c);
+        const h = Math.max(hRaw, o, c);
+        const l = Math.min(lRaw, o, c);
         pvSum += ((h + l + c) / 3) * v;
         volSum += v;
         closes.push(c);
         series.push({
           time: formatChartTime(timestamps[i], range),
           timestamp: timestamps[i] * 1000,
-          price: round(c, c < 5 ? 3 : 2),
+          open: round(o, dec),
+          high: round(h, dec),
+          low: round(l, dec),
+          price: round(c, dec),
           volume: v,
         });
       }
     }
 
+    // Properly aggregate OHLC buckets so candlestick wicks and bodies stay accurate
     let trimmedSeries = series;
-    if (series.length > 90) {
-      const step = Math.ceil(series.length / 80);
-      trimmedSeries = series.filter((_, idx) => idx % step === 0 || idx === series.length - 1);
+    const maxCandles = 72;
+    if (series.length > maxCandles) {
+      const bucketSize = Math.ceil(series.length / maxCandles);
+      const aggregated: PricePoint[] = [];
+      for (let start = 0; start < series.length; start += bucketSize) {
+        const slice = series.slice(start, start + bucketSize);
+        if (slice.length === 0) continue;
+        const first = slice[0];
+        const last = slice[slice.length - 1];
+        let hi = -Infinity;
+        let lo = Infinity;
+        let vol = 0;
+        for (const p of slice) {
+          hi = Math.max(hi, p.high ?? p.price, p.open ?? p.price, p.price);
+          lo = Math.min(lo, p.low ?? p.price, p.open ?? p.price, p.price);
+          vol += p.volume;
+        }
+        aggregated.push({
+          time: last.time,
+          timestamp: last.timestamp,
+          open: first.open ?? first.price,
+          high: hi,
+          low: lo,
+          price: last.price,
+          volume: vol,
+        });
+      }
+      trimmedSeries = aggregated;
     }
 
     const price = meta.regularMarketPrice;
-    const prevClose = meta.previousClose ?? meta.chartPreviousClose ?? price;
+    const decPrice = price < 5 ? 3 : 2;
+    const roundedPrice = round(price, decPrice);
+
+    // Keep the final candle synced to Yahoo's exact live regularMarketPrice
+    if (trimmedSeries.length > 0) {
+      const lastBar = trimmedSeries[trimmedSeries.length - 1];
+      trimmedSeries[trimmedSeries.length - 1] = {
+        ...lastBar,
+        price: roundedPrice,
+        high: round(Math.max(lastBar.high ?? lastBar.price, lastBar.open ?? lastBar.price, roundedPrice), decPrice),
+        low: round(Math.min(lastBar.low ?? lastBar.price, lastBar.open ?? lastBar.price, roundedPrice), decPrice),
+      };
+    }
+
+    // For multi-day ranges (5d, jan1), Yahoo omits meta.previousClose and sets chartPreviousClose to the START of the chart.
+    // Derive TRUE yesterday's close from the daily series so changePercent always matches today's live move on phones!
+    let prevClose: number;
+    if (typeof meta.previousClose === 'number' && Number.isFinite(meta.previousClose) && meta.previousClose > 0) {
+      prevClose = meta.previousClose;
+    } else if (range !== '1d' && series.length >= 2) {
+      const regMs = typeof meta.regularMarketTime === 'number' ? meta.regularMarketTime * 1000 : Date.now();
+      const etDay = (ms: number) =>
+        new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+      const lastBarDay = etDay(series[series.length - 1].timestamp);
+      const regDay = etDay(regMs);
+      prevClose = lastBarDay === regDay ? series[series.length - 2].price : series[series.length - 1].price;
+    } else {
+      prevClose = meta.chartPreviousClose ?? price;
+    }
     const change = price - prevClose;
     const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
 
@@ -1184,7 +1253,16 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
       }
     })();
 
-    const [resp, spyAboveSma200] = await Promise.all([
+    const vixPromise = (async (): Promise<number | null> => {
+      try {
+        const q = await fetchYahooQuote('^VIX', '5d', '1d');
+        return q && Number.isFinite(q.price) ? round(q.price, 2) : null;
+      } catch {
+        return null;
+      }
+    })();
+
+    const [resp, spyAboveSma200, liveVix] = await Promise.all([
       fetch('https://scanner.tradingview.com/america/scan', {
         method: 'POST',
         headers: {
@@ -1231,6 +1309,7 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
         signal: AbortSignal.timeout(9000),
       }),
       spyRegimePromise,
+      vixPromise,
     ]);
 
     if (!resp.ok) {
@@ -1248,17 +1327,29 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
     let mixedCount = 0;
     let downCount = 0;
     let dipSetupCount = 0;
+    let watchDipCount = 0;
+    let masterHoldingsMatched = 0;
 
-    // Pull live news, politics, geopolitics & master trader headlines to shift stock odds dynamically
-    const [geoN, polN, trdN, spnN, macN] = await Promise.all([
+    // Core holdings from top tracked investor portfolios (Buffett, Gates, Congress/Pelosi, Cathie Wood)
+    const masterHeldSet = new Set([
+      'AAPL', 'AXP', 'BAC', 'KO', 'CVX', 'OXY', 'MCO', 'CB', 'KHC',
+      'MSFT', 'BRK-B', 'BRK.B', 'WM', 'CNI', 'CAT', 'DE', 'ECL', 'FDX',
+      'NVDA', 'AVGO', 'PANW', 'CRWD', 'GOOGL', 'AMZN', 'VST', 'TEM',
+      'TSLA', 'COIN', 'ROKU', 'PLTR', 'SHOP', 'PATH', 'ZM', 'HOOD',
+    ]);
+
+    // Pull live news, politics, geopolitics, master trader headlines & official SEC EDGAR Form 4 filings
+    const [geoN, polN, trdN, spnN, macN, secFilings] = await Promise.all([
       fetchGoogleNewsRss('geopolitics sanctions tariffs oil trade war stocks', 'geopolitics', 8),
       fetchGoogleNewsRss('White House Congress tariffs policy stock market', 'politics', 8),
       fetchGoogleNewsRss('Warren Buffett OR Bill Gates OR Nancy Pelosi OR Donald Trump stock buy sell', 'traders', 10),
       fetchGoogleNewsRss('AI capex buyback acquisition earnings beat miss', 'spending', 8),
       fetchGoogleNewsRss('Federal Reserve interest rates inflation Treasury yield', 'macro', 6),
+      fetchSecForm4Filings(20).catch(() => []),
     ]);
     const liveNewsPool = [...geoN, ...polN, ...trdN, ...spnN, ...macN];
     const tickerNewsShift = new Map<string, number>();
+    const tickerSecTag = new Map<string, string>();
     let macroNewsSum = 0;
     for (const sig of liveNewsPool) {
       const hScore = scoreHeadline(sig.title).rawScore;
@@ -1267,6 +1358,14 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
         tickerNewsShift.set(sym, (tickerNewsShift.get(sym) ?? 0) + hScore * 1.15);
       }
     }
+    for (const filing of secFilings) {
+      for (const sym of filing.affectedSymbols) {
+        if (!tickerSecTag.has(sym)) {
+          tickerSecTag.set(sym, 'SEC Form 4');
+        }
+      }
+    }
+    const vixPenalty = liveVix !== null && liveVix >= 26 ? -5 : liveVix !== null && liveVix >= 20 ? -2 : 0;
     const marketNewsShift =
       liveNewsPool.length > 0
         ? Math.round(clamp((macroNewsSum / liveNewsPool.length) * 1.6, -8, 8))
@@ -1335,6 +1434,11 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
         (rsi2 !== null && rsi2 >= 93) || (rsi !== null && rsi >= 76);
 
       if (dipSetup) dipSetupCount++;
+      if (watchDip) watchDipCount++;
+
+      const insiderTag = tickerSecTag.get(symbol) ?? null;
+      const masterOwned = masterHeldSet.has(symbol);
+      if (masterOwned) masterHoldingsMatched++;
 
       // Horizon-weighted multi-timeframe indicator blend
       const r60 = rec60 ?? rec1d ?? 0;
@@ -1358,6 +1462,11 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
       }
       if (!spyAboveSma200) {
         compositeScore -= 8;
+      }
+      // Live VIX fear damping so sudden market panics reduce upside overconfidence immediately
+      compositeScore += vixPenalty;
+      if (masterOwned) {
+        compositeScore += 3;
       }
 
       // Cross-timeframe agreement bonus when 1h, Daily, and Weekly align
@@ -1490,6 +1599,19 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
             : 'Sell signals outweigh buy signals on this timeframe';
       }
 
+      const tvLabel: Stock500Item['tvLabel'] =
+        rec1d === null
+          ? 'Neutral'
+          : rec1d >= 0.5
+          ? 'Strong Buy'
+          : rec1d >= 0.1
+          ? 'Buy'
+          : rec1d <= -0.5
+          ? 'Strong Sell'
+          : rec1d <= -0.1
+          ? 'Sell'
+          : 'Neutral';
+
       return {
         rank: idx + 1,
         symbol,
@@ -1518,6 +1640,12 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
         dipSetup,
         exitTarget: dipSetup || watchDip ? sma5 : null,
         strategyLabel,
+        insiderTag,
+        masterOwned,
+        tvRec60: rec60 !== null ? round(rec60, 2) : null,
+        tvRec1d: rec1d !== null ? round(rec1d, 2) : null,
+        tvRec1w: rec1w !== null ? round(rec1w, 2) : null,
+        tvLabel,
         checksAgree,
         checksTotal,
         agreementLabel,
@@ -1526,6 +1654,36 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
       };
     });
 
+    // TradingView's free scanner is delayed 15 minutes (delayed_streaming_900).
+    // Overlay real-time Yahoo Finance regularMarketPrice for the Top 20 largest stocks + any already-cached live quote
+    // so numbers match live phone quotes accurately.
+    const topLiveSymbols = new Set(stocks.slice(0, 20).map((s) => s.symbol));
+    for (const s of stocks) {
+      if (quoteCache.has(`${s.symbol}:1d:5m`) || quoteCache.has(`${s.symbol}:jan1:1d`) || quoteCache.has(`${s.symbol}:5d:15m`)) {
+        topLiveSymbols.add(s.symbol);
+      }
+    }
+    const livePatchList = Array.from(topLiveSymbols).slice(0, 28);
+    const livePatchQuotes = await Promise.all(
+      livePatchList.map((sym) => fetchYahooQuote(sym, '1d', '5m'))
+    );
+    const livePatchMap = new Map<string, AssetQuote>();
+    for (const q of livePatchQuotes) {
+      if (q) livePatchMap.set(q.symbol.toUpperCase(), q);
+    }
+    for (let i = 0; i < stocks.length; i++) {
+      const liveQ = livePatchMap.get(stocks[i].symbol.toUpperCase());
+      if (liveQ && liveQ.price > 0) {
+        stocks[i] = {
+          ...stocks[i],
+          price: liveQ.price,
+          changePercent: liveQ.changePercent,
+          changeAbs: liveQ.change,
+          volume: liveQ.volume > 0 ? liveQ.volume : stocks[i].volume,
+        };
+      }
+    }
+
     const payload: Stocks500Response = {
       horizon,
       total: stocks.length,
@@ -1533,7 +1691,11 @@ app.get('/api/stocks500', async (req: Request, res: Response) => {
       mixedCount,
       downCount,
       dipSetupCount,
+      watchDipCount,
       spyAboveSma200,
+      liveVix,
+      secFilingsUsed: secFilings.length,
+      masterHoldingsMatched,
       marketNewsShift,
       newsCountUsed: liveNewsPool.length,
       sectors: Array.from(sectorSet).sort(),
@@ -2523,16 +2685,28 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     .map((n) => `- [${n.category.toUpperCase()} · ${n.timeframe} · ${n.sourceLabel}] ${n.title} (${n.direction})`)
     .join('\n');
 
-  // Include live cached Top 500 + $100 Fund picks so the trading coach knows the app's exact current rankings
+  // Include live Top 500 picks with REAL-TIME Yahoo price overrides so the chat never quotes 15m-delayed prices
   const cached500 = stocks500Cache.get(horizon)?.payload;
-  const top500Block = cached500
+  const top5Candidates = cached500
     ? [...cached500.stocks]
         .sort((a, b) => b.upOdds - a.upOdds || (b.checksAgree ?? 0) - (a.checksAgree ?? 0))
         .slice(0, 5)
-        .map(
-          (s) =>
-            `- ${s.symbol} (${s.name}): $${s.price}, Up Odds=${s.upOdds}%, ${s.checksAgree ?? 0}/${s.checksTotal ?? 5} checks agree, Risk=${s.riskLevel}, newsShift=${s.newsShift}`
-        )
+    : [];
+  const top5LiveQuotes = top5Candidates.length
+    ? await Promise.all(top5Candidates.map((s) => fetchYahooQuote(s.symbol, '1d', '5m')))
+    : [];
+  const top5LiveMap = new Map<string, AssetQuote>();
+  for (const q of top5LiveQuotes) {
+    if (q) top5LiveMap.set(q.symbol.toUpperCase(), q);
+  }
+  const top500Block = top5Candidates.length
+    ? top5Candidates
+        .map((s) => {
+          const lq = top5LiveMap.get(s.symbol.toUpperCase());
+          const px = lq ? lq.price : s.price;
+          const chg = lq ? lq.changePercent : s.changePercent;
+          return `- ${s.symbol} (${s.name}): $${px} (${chg >= 0 ? '+' : ''}${chg}% today), Up Odds=${s.upOdds}%, ${s.checksAgree ?? 0}/${s.checksTotal ?? 5} checks agree, Risk=${s.riskLevel}, newsShift=${s.newsShift}`;
+        })
         .join('\n')
     : 'Top 500 rankings refreshing live.';
 

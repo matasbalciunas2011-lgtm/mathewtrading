@@ -140,7 +140,7 @@ export function LeadersView({
             <div className="text-xs text-slate-500 mb-2">
               Live graph for <span className="font-mono font-semibold text-slate-900">{selectedSymbol}</span> — click any company row below to switch this chart
             </div>
-            <div className="h-[340px]">
+            <div>
               <PriceChart
                 quote={selectedQuote}
                 range={chartRange}
